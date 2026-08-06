@@ -1,2 +1,199 @@
 # perfect_blackjack
-This repo aims to create perfect simulations of blackjack.
+
+A from-scratch simulation of blackjack played mathematically perfectly, in two
+senses:
+
+- **Perfect play** — every hit/stand/double/split decision is an exact EV argmax
+  over the *actual* remaining shoe composition, not a lookup in a fixed
+  basic-strategy table.
+- **Perfect betting** — every wager is sized from the Hi-Lo true count, under
+  three competing models compared head-to-head: Kelly, fractional Kelly, and a
+  real-world bet-spread ramp.
+
+The deliverable is 100 portfolios × 100 shoes per betting model, plotted
+honestly: the true distribution of outcomes, including the portfolios that lose.
+
+Default rules: 6 decks, dealer stands soft 17, 3:2 blackjack, double any two,
+double after split, 75% penetration. All configurable.
+
+## Install
+
+Python 3.10+.
+
+```bash
+python -m venv .venv && source .venv/bin/activate
+pip install -e .
+```
+
+The editable install matters — `python -m perfect_blackjack` will not find the
+package otherwise, since the source lives under `src/`.
+
+## Usage
+
+```bash
+# Quick sanity run: basic strategy, small scale (seconds)
+python -m perfect_blackjack --fast --portfolios 10 --shoes 10
+
+# Headline figures, fast path (~minutes)
+python -m perfect_blackjack --fast
+
+# Exact composition-dependent solver, small scale (~3.6 s/shoe)
+python -m perfect_blackjack --portfolios 3 --shoes 2
+
+# Rule variations
+python -m perfect_blackjack --fast --h17 --decks 8 --penetration 0.8
+python -m perfect_blackjack --fast --table-min 25 --table-max 5000
+```
+
+An installed `perfect-blackjack` console script does the same thing.
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--portfolios` | 100 | Independent bankrolls per betting model |
+| `--shoes` | 100 | Shoes played per portfolio |
+| `--bankroll` | 10000 | Starting bankroll |
+| `--seed` | 12345 | RNG seed; all three models see identical shoes |
+| `--output-dir` | `figures` | Where the PNGs are written |
+| `--fast` | off | Use the basic-strategy table instead of the exact solver |
+| `--workers` | 1 | Parallel processes; `0` uses every core |
+| `--decks` | 6 | Decks in the shoe |
+| `--h17` | off | Dealer hits soft 17 |
+| `--penetration` | 0.75 | Fraction dealt before reshuffle |
+| `--table-min` / `--table-max` | 10 / 2000 | Bet limits |
+
+**Performance note.** The exact solver costs ~2 s/shoe single-threaded, so the
+full 100 × 100 × 3 run (30,000 shoes) takes roughly **17 hours** on one core.
+Portfolios share no state, so `--workers` parallelises them exactly — measured
+0.47 s/shoe on 12 cores (~9.5× speedup), bringing the full run to **~4 hours**:
+
+```bash
+python -m perfect_blackjack --workers 0
+```
+
+Results are seed-identical regardless of worker count. The cost is inherent to
+composition-dependent play: the memo key is the full remaining-shoe composition,
+which changes with every card dealt, so caches hit within a decision's recursion
+but rarely across decisions. Use `--fast` to iterate in seconds.
+
+## Figures
+
+Two PNGs land in `--output-dir`:
+
+- **`trajectories.png`** — one subplot per betting model, all 100 bankroll
+  trajectories drawn faintly, with the median, a 5th–95th percentile band, and
+  the break-even line. The band widths tell the story at a glance: Kelly widest,
+  bet-spread next, fractional Kelly tightest.
+- **`comparison.png`** — the three models' median trajectories with percentile
+  bands overlaid on one axis.
+
+The stats table prints to stdout: EV/hand, EV/100 hands, SD/hand, N0, risk of
+ruin, % profitable, and the median/mean/P5/P95 final bankrolls.
+
+## Measured results
+
+100 portfolios × 100 shoes, `--fast` path, 10,000 starting bankroll:
+
+| Strategy | EV/hand | SD/hand | Profit% | P5 | Mean |
+|---|---|---|---|---|---|
+| Kelly | **0.31** | **59.65** | 53% | 5,977 | 11,355 |
+| Fractional Kelly | 0.10 | 29.07 | 54% | 7,109 | 10,463 |
+| Bet spread | 0.17 | 38.09 | 57% | 6,635 | 10,747 |
+
+Kelly gives the highest growth *and* the highest variance; fractional Kelly is
+the smoothest with the best downside; bet-spread sits between — the ordering the
+theory predicts, on every axis.
+
+**43–47% of portfolios lose.** That is the honest result, not a bug: a ~1% edge
+over ~4,400 hands is a small signal against a large variance, and every
+strategy's N0 is 8–19× longer than the whole run. See EXPLANATION.md §8 for the
+arithmetic.
+
+**Engine validation:** flat-bet basic strategy over 2,000,000 rounds measures a
+house edge of **−0.4271% (SE ±0.081%)** against the published −0.46% for 6-deck
+S17 DAS — agreement within one standard error.
+
+## Significance run
+
+A 100 × 100 run cannot settle anything: every strategy's N0 is 8–19× longer than
+the run, so the sign of the outcome is mostly luck. `experiments/five_minute.py`
+trades the figures for statistical power — 5,000 portfolios × 100 shoes per arm,
+111M hands, ~4 minutes on 12 cores, basic-strategy path:
+
+```bash
+python experiments/five_minute.py
+```
+
+**Q1 — is the counted game +EV?** Edge per unit wagered, measured with a flat
+bankroll so nothing compounds and every shoe is an independent sample:
+
+| Arm | Edge/unit | 95% CI | t |
+|---|---|---|---|
+| Flat bet (control) | −0.3819% ± 0.0219 | [−0.4249, −0.3389] | −17.4 |
+| Bet-spread ramp | **+0.5418% ± 0.0351** | [+0.4730, +0.6107] | +15.4 |
+| Paired difference | **+$7.32/shoe ± 0.30** | [+6.73, +7.91] | +24.5 |
+
+Counting is worth ~0.92 percentage points and turns the game positive. Not luck.
+
+**Q2 — which betting model grows fastest?** Same shoes per arm, so portfolios are
+compared *paired*, which is far tighter than comparing the marginals:
+
+| Model | Mean final | Median | Profit% | Ruin |
+|---|---|---|---|---|
+| Kelly | **11,028 ± 59** | 10,370 | 54.1% | 0% |
+| Fractional Kelly | 10,344 ± 28 | 10,192 | 53.5% | 0% |
+| Bet spread | 10,545 ± 35 | **10,550** | **59.1%** | 0% |
+
+Every pairwise difference is significant (|t| ≥ 16): Kelly > bet spread >
+fractional Kelly on the mean. But bet-spread wins both the *median* and % of
+portfolios profitable — Kelly's higher mean is carried by its right tail, which
+is the growth-versus-robustness tradeoff stated precisely rather than by
+anecdote.
+
+**Open discrepancy.** The control arm puts the 6-deck S17 DAS house edge at
+−0.3819% ± 0.0219, a CI that excludes the published −0.46%. The 2M-round
+validation above (−0.4271% ± 0.081%) was too noisy to notice. About 0.06pp of
+edge is unaccounted for — likely a basic-strategy table cell or a payout/DAS
+detail, and it is open.
+
+**Caveat.** These runs use the basic-strategy path. The exact solver is ~5,000×
+slower, so five minutes of it would be *less* conclusive, not more; CD-optimal is
+worth on the order of +0.1%/hand on top of these numbers.
+
+## Tests
+
+```bash
+pytest            # 92 tests, ~16 s
+```
+
+Covers dealer bust probabilities against published values, CD-optimal play
+reproducing the basic-strategy table off a fresh shoe, Hi-Lo count math, bet
+sizing per model, engine payout resolution, and the millions-of-rounds
+statistical validation above (`@pytest.mark.slow`, not deselected).
+
+## Layout
+
+```
+src/perfect_blackjack/
+  cards.py          Shoe: multi-deck, penetration, Hi-Lo running/true count
+  rules.py          RuleSet dataclass
+  hand.py           Hand totals, soft/hard, blackjack, split eligibility
+  dealer.py         exact dealer final-total distribution (memoized recursion)
+  strategy_play.py  basic-strategy table + composition-dependent EV solver
+  edge.py           linear Hi-Lo true-count -> edge model (betting signal only)
+  betting.py        Kelly, FractionalKelly, BetSpread
+  engine.py         round/shoe play, payout resolution
+  simulate.py       N portfolios x M shoes, trajectory collection
+  stats.py          EV, SD, N0, risk of ruin, % profitable
+  plotting.py       trajectory + comparison figures
+  config.py         defaults and CLI
+tests/
+```
+
+## Further reading
+
+- **[EXPLANATION.md](EXPLANATION.md)** — the mathematics: why the game is
+  beatable at all, the dealer recursion, the CD-optimal EV equations with a
+  worked decision flip, Hi-Lo derivation, the Kelly derivation and the ¾-growth
+  /¼-variance result for half-Kelly, N0 and risk of ruin, and why some
+  portfolios honestly lose.
+- **[PLAN.md](PLAN.md)** — the approved project spec.
