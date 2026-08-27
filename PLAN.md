@@ -3,10 +3,10 @@
 ## Context
 
 The repo (`perfect_blackjack`) is empty apart from a README, LICENSE, and a
-Python-flavored `.gitignore`. The goal is to build a from-scratch Python
+Python-flavoured `.gitignore`. The goal is to build a from-scratch Python
 simulation of blackjack played **mathematically perfectly** in two senses:
 
-1. **Perfect play** — every hit/stand/double/split decision maximizes expected
+1. **Perfect play** — every hit/stand/double/split decision maximises expected
    value given the *exact* remaining-shoe composition (composition-dependent
    optimal, not a fixed table).
 2. **Perfect betting** — each round wagers an optimal amount driven by the
@@ -36,7 +36,7 @@ perfect_blackjack/
   cards.py          # Card/Rank, Shoe: multi-deck, penetration, Hi-Lo running/true count
   rules.py          # RuleSet dataclass (decks, S17/H17, BJ payout, DAS, resplits, surrender, pen)
   hand.py           # Hand: totals, soft/hard, blackjack, bust, split eligibility
-  dealer.py         # dealer play + EXACT dealer final-total distribution (memoized recursion)
+  dealer.py         # dealer play + EXACT dealer final-total distribution (memoised recursion)
   strategy_play.py  # composition-dependent optimal: EV of stand/hit/double/split -> best action
   edge.py           # per-round edge/EV estimate from true count (Hi-Lo linear model) — betting signal
   betting.py        # BettingStrategy interface + Kelly, FractionalKelly, BetSpread
@@ -56,7 +56,7 @@ requirements.txt    # numpy, matplotlib  (optional: numba for speed)
 The core is an exact EV solver over the remaining-shoe rank-count vector
 (10 buckets: 2..9, T-group, A):
 - **Dealer distribution:** recursion over remaining composition giving
-  P(dealer final = 17,18,19,20,21,bust) for a given upcard; memoized on
+  P(dealer final = 17,18,19,20,21,bust) for a given upcard; memoised on
   (upcard, composition-signature). Respects S17/H17.
 - **EV(stand):** dot product of dealer distribution vs player total.
 - **EV(hit):** for each drawable rank (weighted by composition), recurse into
@@ -99,11 +99,11 @@ Full composition-dependent EV per decision across ~100 portfolios × 100 shoes �
 3 strategies (~1–2M hands, each with a multi-branch recursion) is the primary
 risk — naive pure Python could take hours, and exact split EV is the heaviest
 branch. Mitigations, in order:
-1. Memoize dealer and player recursions on composition signatures.
+1. Memoise dealer and player recursions on composition signatures.
 2. Make the player strategy **pluggable** with a fast `basic_strategy` baseline
    used for validation and quick runs; CD-optimal is the headline path.
 3. Bound/approximate split recursion (configurable resplit depth).
-4. Optional NumPy-vectorized dealer distribution; optional `numba` JIT.
+4. Optional NumPy-vectorised dealer distribution; optional `numba` JIT.
 5. Scale is fully configurable — validate at small scale (e.g. 10×10) first,
    then run the full 100×100. Reduce counts or cache aggressively if needed.
 
@@ -113,7 +113,7 @@ branch. Mitigations, in order:
     ≈ 28.3%); S17 vs H17 sanity.
   - CD-optimal action off a fresh 6-deck shoe reproduces the standard
     basic-strategy table across hard/soft/pair hands (strongest single check).
-  - Hi-Lo running/true-count math on known sequences.
+  - Hi-Lo running/true-count maths on known sequences.
   - Each betting model returns expected bets for sample (edge, bankroll, TC).
 - **Statistical validation:** flat-bet CD-optimal over millions of hands yields
   a house edge ≈ −0.46% for these rules — validates the whole engine end-to-end.

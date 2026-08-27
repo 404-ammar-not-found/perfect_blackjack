@@ -12,7 +12,7 @@ MEMO_LIMIT = 200_000
 
 
 class DealerSolver:
-    """Memoized exact P(dealer final total) for a given upcard and composition."""
+    """Memoised exact P(dealer final total) for a given upcard and composition."""
 
     def __init__(self, rules: RuleSet) -> None:
         self.rules = rules

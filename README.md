@@ -104,11 +104,17 @@ ruin, % profitable, and the median/mean/P5/P95 final bankrolls.
 
 100 portfolios × 100 shoes, `--fast` path, 10,000 starting bankroll:
 
-| Strategy | EV/hand | SD/hand | Profit% | P5 | Mean |
-|---|---|---|---|---|---|
-| Kelly | **0.31** | **59.65** | 53% | 5,977 | 11,355 |
-| Fractional Kelly | 0.10 | 29.07 | 54% | 7,109 | 10,463 |
-| Bet spread | 0.17 | 38.09 | 57% | 6,635 | 10,747 |
+### Performance and risk by betting model
+
+| Betting model | EV/hand | EV/100 hands | Mean final | Median final | SD/hand | N0 (hands) | Risk of ruin | P5 final | P95 final | Portfolios losing | Risk profile |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Kelly | **0.31** | **30.57** | **11,355** | 10,435 | **59.65** | 38,074 | 0% | 5,977 | **20,059** | 47% | High — full-Kelly swings, widest band, worst downside |
+| Fractional Kelly | 0.10 | 10.44 | 10,463 | 10,353 | 29.07 | 77,513 | 0% | **7,109** | 14,856 | 46% | Low — smoothest ride, best downside, slowest growth |
+| Bet spread | 0.17 | 16.86 | 10,747 | **10,563** | 38.09 | 51,065 | 0% | 6,635 | 15,336 | **43%** | Medium — real-world ramp, best median and fewest losers |
+
+Performance is the first five columns; risk is the rest. N0 is the number of
+hands needed for the edge to overtake one standard deviation of luck — the
+whole run is ~4,400 hands, so every model sits well inside its noise floor.
 
 Kelly gives the highest growth *and* the highest variance; fractional Kelly is
 the smoothest with the best downside; bet-spread sits between — the ordering the
@@ -157,7 +163,7 @@ compared *paired*, which is far tighter than comparing the marginals:
 Every pairwise difference is significant (|t| ≥ 16): Kelly > bet spread >
 fractional Kelly on the mean. But bet-spread wins both the *median* and % of
 portfolios profitable — Kelly's higher mean is carried by its right tail, which
-is the growth-versus-robustness tradeoff stated precisely rather than by
+is the growth-versus-robustness trade-off stated precisely rather than by
 anecdote.
 
 **Open discrepancy.** The control arm puts the 6-deck S17 DAS house edge at
@@ -177,7 +183,7 @@ pytest            # 106 tests, ~31 s
 ```
 
 Covers dealer bust probabilities against published values, CD-optimal play
-reproducing the basic-strategy table off a fresh shoe, Hi-Lo count math, bet
+reproducing the basic-strategy table off a fresh shoe, Hi-Lo count maths, bet
 sizing per model, engine payout resolution, and the millions-of-rounds
 statistical validation above (`@pytest.mark.slow`, not deselected). Every
 CD assertion runs against both the C++ and pure-Python solvers, which must agree
@@ -191,7 +197,7 @@ src/perfect_blackjack/
   cards.py          Shoe: multi-deck, penetration, Hi-Lo running/true count
   rules.py          RuleSet dataclass
   hand.py           Hand totals, soft/hard, blackjack, split eligibility
-  dealer.py         exact dealer final-total distribution (memoized recursion)
+  dealer.py         exact dealer final-total distribution (memoised recursion)
   strategy_play.py  basic-strategy table + composition-dependent EV solver
   edge.py           linear Hi-Lo true-count -> edge model (betting signal only)
   betting.py        Kelly, FractionalKelly, BetSpread
