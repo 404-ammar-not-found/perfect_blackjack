@@ -1,4 +1,4 @@
-# perfect_blackjack
+# Perfect Blackjack
 
 A from-scratch simulation of blackjack played mathematically perfectly, in two
 senses:
