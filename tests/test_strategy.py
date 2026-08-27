@@ -6,7 +6,8 @@ from perfect_blackjack.dealer import DealerSolver
 from perfect_blackjack.hand import Hand
 from perfect_blackjack.rules import RuleSet
 from perfect_blackjack.strategy_play import (
-    Action, BasicStrategy, CompositionDependentStrategy)
+    Action, BasicStrategy, CompositionDependentStrategy,
+    NativeCompositionStrategy)
 
 RULES = RuleSet()
 FULL = [24] * 9 + [96]
@@ -23,9 +24,26 @@ CLASSIC = [
 ]
 
 
-@pytest.fixture(scope="module")
-def cd() -> CompositionDependentStrategy:
-    return CompositionDependentStrategy(DealerSolver(RULES), RULES)
+def _native_or_skip(rules: RuleSet):
+    try:
+        return NativeCompositionStrategy(rules)
+    except OSError as exc:  # pragma: no cover - depends on the build
+        pytest.skip(f"C++ solver not built: {exc}")
+
+
+BACKENDS = ["python", "native"]
+
+
+def build_backend(name: str, rules: RuleSet = RULES):
+    if name == "python":
+        return CompositionDependentStrategy(DealerSolver(rules), rules)
+    return _native_or_skip(rules)
+
+
+@pytest.fixture(scope="module", params=BACKENDS)
+def cd(request):
+    """Every CD assertion below runs against both solver implementations."""
+    return build_backend(request.param)
 
 
 def remaining(cards: list[int], upcard: int,
@@ -70,3 +88,58 @@ def test_surrender_is_taken_only_when_it_beats_playing_on(cd):
                      False, False, True) == Action.SURRENDER
     assert cd.decide(Hand([10, 10]), 10, remaining([10, 10], 10), rules,
                      False, False, True) == Action.STAND
+
+
+def test_surrender_matches_across_backends():
+    """RuleSet(surrender=True) builds a second engine; check that path too."""
+    rules = RuleSet(surrender=True)
+    python = build_backend("python", rules)
+    native = build_backend("native", rules)
+    comp = remaining([10, 6], 10)
+    for cards, can_surrender in (([10, 6], True), ([10, 10], True),
+                                 ([10, 6], False)):
+        hand_comp = remaining(cards, 10)
+        assert python.decide(Hand(cards), 10, hand_comp, rules, False, False,
+                             can_surrender) == native.decide(
+            Hand(cards), 10, hand_comp, rules, False, False, can_surrender)
+    assert comp == remaining([10, 6], 10)
+
+
+def test_backends_agree_on_every_decision_of_a_real_shoe():
+    """The C++ solver must be a drop-in: same action, every time."""
+    import numpy as np
+
+    from perfect_blackjack.betting import BetSpreadBetting
+    from perfect_blackjack.simulate import run_portfolio
+    from perfect_blackjack.strategy_play import PlayStrategy
+
+    python = build_backend("python")
+    native = build_backend("native")
+    seen = []
+
+    class Compare(PlayStrategy):
+        def decide(self, hand, upcard, comp, rules, *flags):
+            chosen = python.decide(hand, upcard, comp, rules, *flags)
+            assert native.decide(hand, upcard, comp, rules, *flags) is chosen
+            seen.append(chosen)
+            return chosen
+
+    run_portfolio(RULES, Compare(), BetSpreadBetting(RULES), 10000.0, 3,
+                  np.random.default_rng(7))
+    assert len(seen) > 100, "shoe was too quiet to be a meaningful check"
+
+
+def test_backends_produce_identical_trajectories():
+    import numpy as np
+
+    from perfect_blackjack.betting import BetSpreadBetting
+    from perfect_blackjack.simulate import run_portfolio
+
+    results = []
+    for name in BACKENDS:
+        trajectory, hands, wagered = run_portfolio(
+            RULES, build_backend(name), BetSpreadBetting(RULES), 10000.0, 4,
+            np.random.default_rng(7))
+        results.append((list(trajectory), hands, wagered))
+
+    assert results[0] == results[1]

@@ -14,7 +14,7 @@ def make_shoe(rules: RuleSet | None = None) -> Shoe:
 def force_deal(shoe: Shoe, rank: int) -> int:
     """Deal a chosen rank by momentarily leaving only that rank in the shoe."""
     saved = shoe.counts.copy()
-    shoe.counts[:] = 0
+    shoe.counts[:] = [0] * 10
     shoe.counts[rank - 1] = 1
     dealt = shoe.deal()
     saved[rank - 1] -= 1

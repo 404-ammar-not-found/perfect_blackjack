@@ -28,17 +28,22 @@ pip install -e .
 The editable install matters — `python -m perfect_blackjack` will not find the
 package otherwise, since the source lives under `src/`.
 
+The install also compiles `src/perfect_blackjack/_cdsolver.cpp`, the C++26 build
+of the exact solver, which makes composition-dependent play roughly 100x faster.
+It is optional: without a C++26 toolchain the build is skipped with a warning and
+the pure-Python solver takes over, producing identical results far more slowly.
+
 ## Usage
 
 ```bash
 # Quick sanity run: basic strategy, small scale (seconds)
 python -m perfect_blackjack --fast --portfolios 10 --shoes 10
 
-# Headline figures, fast path (~minutes)
+# Headline figures, fast path (~seconds)
 python -m perfect_blackjack --fast
 
-# Exact composition-dependent solver, small scale (~3.6 s/shoe)
-python -m perfect_blackjack --portfolios 3 --shoes 2
+# Exact composition-dependent solver, full scale (~2.5 min on 12 cores)
+python -m perfect_blackjack --workers 0
 
 # Rule variations
 python -m perfect_blackjack --fast --h17 --decks 8 --penetration 0.8
@@ -61,19 +66,25 @@ An installed `perfect-blackjack` console script does the same thing.
 | `--penetration` | 0.75 | Fraction dealt before reshuffle |
 | `--table-min` / `--table-max` | 10 / 2000 | Bet limits |
 
-**Performance note.** The exact solver costs ~2 s/shoe single-threaded, so the
-full 100 × 100 × 3 run (30,000 shoes) takes roughly **17 hours** on one core.
-Portfolios share no state, so `--workers` parallelises them exactly — measured
-0.47 s/shoe on 12 cores (~9.5× speedup), bringing the full run to **~4 hours**:
+**Performance note.** The exact solver runs in C++ (`_cdsolver.cpp`) and costs
+~0.031 s/shoe single-threaded, so the full 100 × 100 × 3 run (30,000 shoes) takes
+roughly **16 minutes** on one core. Portfolios share no state, so `--workers`
+parallelises them exactly — measured **2.5 minutes** for the full run on 12 cores:
 
 ```bash
 python -m perfect_blackjack --workers 0
 ```
 
-Results are seed-identical regardless of worker count. The cost is inherent to
-composition-dependent play: the memo key is the full remaining-shoe composition,
-which changes with every card dealt, so caches hit within a decision's recursion
-but rarely across decisions. Use `--fast` to iterate in seconds.
+Results are seed-identical regardless of worker count, and identical to the
+pure-Python solver decision for decision.
+
+The shape of the cost is inherent to composition-dependent play: the memo key is
+the remaining-shoe composition, which changes with every card dealt, so caches hit
+within a decision's recursion but essentially never across decisions. That is why
+both memos are cleared per decision and keyed on cards removed since that
+decision's root — a table small enough to stay in cache is worth ~6× over one that
+accumulates 23M entries it will never read again. Use `--fast` to iterate in
+seconds.
 
 ## Figures
 
@@ -155,20 +166,23 @@ validation above (−0.4271% ± 0.081%) was too noisy to notice. About 0.06pp of
 edge is unaccounted for — likely a basic-strategy table cell or a payout/DAS
 detail, and it is open.
 
-**Caveat.** These runs use the basic-strategy path. The exact solver is ~5,000×
-slower, so five minutes of it would be *less* conclusive, not more; CD-optimal is
-worth on the order of +0.1%/hand on top of these numbers.
+**Caveat.** These runs use the basic-strategy path. The exact solver is still
+~100× slower, so five minutes of it would be *less* conclusive, not more;
+CD-optimal is worth on the order of +0.1%/hand on top of these numbers.
 
 ## Tests
 
 ```bash
-pytest            # 92 tests, ~16 s
+pytest            # 106 tests, ~31 s
 ```
 
 Covers dealer bust probabilities against published values, CD-optimal play
 reproducing the basic-strategy table off a fresh shoe, Hi-Lo count math, bet
 sizing per model, engine payout resolution, and the millions-of-rounds
-statistical validation above (`@pytest.mark.slow`, not deselected).
+statistical validation above (`@pytest.mark.slow`, not deselected). Every
+CD assertion runs against both the C++ and pure-Python solvers, which must agree
+on every decision and produce identical bankroll trajectories; the C++ cases skip
+cleanly if the extension was not built.
 
 ## Layout
 

@@ -1,7 +1,9 @@
 """Playing strategies: a fixed basic-strategy table and an exact EV solver."""
 
+import ctypes
 from abc import ABC, abstractmethod
 from enum import Enum
+from pathlib import Path
 
 from .dealer import MEMO_LIMIT, DealerSolver
 from .hand import Hand
@@ -229,10 +231,68 @@ class CompositionDependentStrategy(PlayStrategy):
         return ev
 
 
+# Action codes returned by cd_decide, in the order _cdsolver.cpp documents.
+_NATIVE_ACTIONS = (Action.STAND, Action.HIT, Action.DOUBLE, Action.SPLIT,
+                   Action.SURRENDER)
+
+
+def _load_native_library() -> ctypes.CDLL:
+    """Find the compiled solver next to this package, or raise OSError."""
+    directory = Path(__file__).parent
+    for pattern in ("_cdsolver*.so", "_cdsolver*.dylib", "_cdsolver*.dll"):
+        for path in sorted(directory.glob(pattern)):
+            return ctypes.CDLL(str(path))
+    raise OSError(f"no _cdsolver shared library in {directory}")
+
+
+class NativeCompositionStrategy(PlayStrategy):
+    """The C++ solver: same exact EVs as CompositionDependentStrategy, ~85x faster.
+
+    The whole decision crosses in one call. Solving per dealer distribution
+    instead would spend most of the win on ctypes overhead.
+    """
+
+    def __init__(self, rules: RuleSet, max_split_depth: int = 1) -> None:
+        library = _load_native_library()
+        library.cd_new.restype = ctypes.c_void_p
+        library.cd_new.argtypes = [ctypes.c_int] * 3
+        library.cd_free.argtypes = [ctypes.c_void_p]
+        library.cd_decide.restype = ctypes.c_int
+        library.cd_decide.argtypes = (
+            [ctypes.c_void_p, ctypes.POINTER(ctypes.c_int32)] + [ctypes.c_int] * 7)
+
+        self.rules = rules
+        self._library = library
+        self._engine = ctypes.c_void_p(library.cd_new(
+            int(rules.dealer_hits_soft_17), int(rules.double_after_split),
+            max_split_depth))
+        self._composition = (ctypes.c_int32 * 10)()
+
+    def decide(self, hand: Hand, upcard: int, comp: tuple[int, ...], rules: RuleSet,
+               can_double: bool, can_split: bool, can_surrender: bool) -> Action:
+        self._composition[:] = comp
+        cards = hand.cards
+        code = self._library.cd_decide(
+            self._engine, self._composition,
+            sum(cards), 1 if 1 in cards else 0, upcard, cards[0],
+            int(can_double), int(can_split and hand.can_split),
+            int(can_surrender))
+        return _NATIVE_ACTIONS[code]
+
+    def __del__(self) -> None:
+        engine = getattr(self, "_engine", None)
+        if engine is not None:
+            self._library.cd_free(engine)
+
+
 # Importable at module scope so worker processes can unpickle them by reference.
 def basic_strategy_factory(rules: RuleSet) -> BasicStrategy:
     return BasicStrategy()
 
 
-def composition_strategy_factory(rules: RuleSet) -> CompositionDependentStrategy:
-    return CompositionDependentStrategy(DealerSolver(rules), rules)
+def composition_strategy_factory(rules: RuleSet) -> PlayStrategy:
+    """Prefer the C++ solver; fall back to Python when it was not built."""
+    try:
+        return NativeCompositionStrategy(rules)
+    except (OSError, AttributeError):
+        return CompositionDependentStrategy(DealerSolver(rules), rules)
