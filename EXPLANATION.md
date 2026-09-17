@@ -453,26 +453,59 @@ $\lambda < 1$. `FractionalKellyBetting` defaults to $\lambda = 0.5$.
 
 Substitute into the growth function:
 
-$$g(\lambda f^{*}) = \lambda f^{*}e - \tfrac{1}{2}\lambda^2 f^{*2}\sigma^2 = \lambda\frac{e^2}{\sigma^2} - \frac{\lambda^2}{2}\frac{e^2}{\sigma^2} = \frac{e^2}{\sigma^2}\left(\lambda - \frac{\lambda^2}{2}\right)$$
+$$
+g(\lambda f^*)
+= \lambda f^* e - \frac{1}{2}\lambda^2 f^{*2}\sigma^2
+= \lambda\frac{e^2}{\sigma^2}
+  - \frac{\lambda^2}{2}\frac{e^2}{\sigma^2}
+= \frac{e^2}{\sigma^2}
+  \left(\lambda - \frac{\lambda^2}{2}\right)
+$$
 
-At $\lambda = 1$ the bracket is $\tfrac{1}{2}$, recovering $g^* = e^2/2\sigma^2$.
-At $\lambda = \tfrac{1}{2}$:
+At $\lambda = 1$, the bracket is $\frac{1}{2}$, recovering
 
-$$\lambda - \frac{\lambda^2}{2} = \frac{1}{2} - \frac{1}{8} = \frac{3}{8} \;=\; \frac{3}{4}\times\frac{1}{2}$$
+$$
+g^* = \frac{e^2}{2\sigma^2}.
+$$
 
-$$\frac{g(f^{*}/2)}{g(f^{*})} = \frac{3/8}{1/2} = \boxed{\tfrac{3}{4}}$$
+At $\lambda = \frac{1}{2}$,
 
-Meanwhile the variance of the log-bankroll per round is
-$\mathrm{Var}(fX) = f^2\sigma^2$, which under $f \to f/2$ becomes
+$$
+\lambda - \frac{\lambda^2}{2}
+= \frac{1}{2} - \frac{1}{8}
+= \frac{3}{8}
+= \frac{3}{4}\times\frac{1}{2}.
+$$
 
-$$\frac{(f^{*}/2)^2\sigma^2}{f^{*2}\sigma^2} = \boxed{\tfrac{1}{4}}$$
+Therefore,
+
+$$
+\frac{g(f_K/2)}{g(f_K)}
+= \frac{3/8}{1/2}
+= \frac{3}{4}.
+$$
+
+Meanwhile, the variance of the log-bankroll per round is
+
+$$
+\mathrm{Var}(fX) = f^2\sigma^2.
+$$
+
+Under $f \to f/2$, this becomes
+
+$$
+\frac{(f_K/2)^2\sigma^2}
+{f_K^2\sigma^2}
+= \frac{1}{4}.
+$$
 
 **Half-Kelly keeps three quarters of the growth for one quarter of the
-variance.** That trade is why almost nobody serious plays full Kelly. The
-asymmetry comes straight from the parabola: near its peak, $g$ is flat (the
-derivative is zero *at* $f^*$), so moving off the optimum costs almost nothing
-in growth — while variance, which is quadratic with no such flat spot, falls
-immediately.
+variance.**
+
+The trade-off comes directly from the parabola: near its peak, $g$ is
+flat because the derivative is zero at $f^*$. Moving away from the
+optimum therefore costs relatively little in growth, while variance,
+which is quadratic in $f$, falls immediately.
 
 The simulator reproduces this. Measured per-hand SD: Kelly **59.65**,
 fractional Kelly **29.07** — a ratio of 0.487, i.e. half the SD and a quarter
@@ -634,23 +667,3 @@ away. Any simulation showing 100 out of 100 portfolios in profit over 100 shoes
 would be reporting a bug, not an edge.
 
 ---
-
-## 9. What could make this stronger
-
-Stated plainly, since the limits above are real:
-
-- **Split EV is approximate.** Hands are valued independently against a shared
-  composition, and resplit depth is bounded. Exact joint treatment is
-  combinatorially expensive and worth a fraction of a percent.
-- **The edge model is a fitted line** (Section 5), used only for bet sizing.
-  A per-composition exact betting edge would remove the approximation at
-  considerable cost.
-- **No insurance, and surrender is off by default.** Both are player-side
-  options with positive value at high counts, so the measured edge is if
-  anything conservative.
-- **The full CD-optimal 100 × 100 × 3 run is 30,000 shoes at 3.55 s/shoe ≈ 29.6
-  hours single-threaded.** It is embarrassingly parallel across portfolios —
-  `run_simulation` already spawns independent `SeedSequence` children — so a
-  process pool over portfolios would bring it to roughly 3 hours on 10 cores.
-  The headline figures in this document come from the `--fast` basic-strategy
-  path, which is why they are labelled as such.
