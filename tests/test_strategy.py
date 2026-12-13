@@ -143,3 +143,48 @@ def test_backends_produce_identical_trajectories():
         results.append((list(trajectory), hands, wagered))
 
     assert results[0] == results[1]
+
+
+@pytest.mark.parametrize("rules", [
+    RuleSet(),
+    RuleSet(dealer_hits_soft_17=True),
+    RuleSet(double_after_split=False),
+    RuleSet(surrender=True),
+    RuleSet(decks=8),
+], ids=["s17-das", "h17", "no-das", "surrender", "8-decks"])
+def test_backends_produce_bit_identical_evs(rules):
+    """Not just the same action: the same EV for every action, to the last bit."""
+    import numpy as np
+
+    from perfect_blackjack.betting import BetSpreadBetting
+    from perfect_blackjack.simulate import run_portfolio
+    from perfect_blackjack.strategy_play import PlayStrategy
+
+    python = build_backend("python", rules)
+    native = build_backend("native", rules)
+    compared = []
+
+    class Compare(PlayStrategy):
+        def decide(self, hand, upcard, comp, rules, *flags):
+            expected = python.evaluate(hand, upcard, comp, *flags)
+            actual = native.evaluate(hand, upcard, comp, *flags)
+            assert actual == expected, (
+                f"{hand.cards} v {upcard}: " + ", ".join(
+                    f"{a.value} {e.hex()} != {n.hex()}"
+                    for (e, a), (n, _) in zip(expected, actual) if e != n))
+            compared.append(len(expected))
+            return max(expected, key=lambda option: option[0])[1]
+
+    run_portfolio(rules, Compare(), BetSpreadBetting(rules), 10000.0, 2,
+                  np.random.default_rng(11))
+    assert len(compared) > 50, "too few decisions to be a meaningful check"
+
+
+def test_eight_deck_shoe_with_every_ten_left_matches():
+    """128 tens: one more than a signed byte holds. Random shoes rarely hit it."""
+    rules = RuleSet(decks=8)
+    comp = remaining([2, 3], 4, [32] * 9 + [128])
+    assert comp[9] == 128
+    hand = Hand([2, 3])
+    assert (build_backend("native", rules).evaluate(hand, 4, comp, True, False, False)
+            == build_backend("python", rules).evaluate(hand, 4, comp, True, False, False))

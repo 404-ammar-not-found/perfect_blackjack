@@ -113,6 +113,14 @@ class CompositionDependentStrategy(PlayStrategy):
 
     def decide(self, hand: Hand, upcard: int, comp: tuple[int, ...], rules: RuleSet,
                can_double: bool, can_split: bool, can_surrender: bool) -> Action:
+        options = self.evaluate(hand, upcard, comp, can_double, can_split,
+                                can_surrender)
+        return max(options, key=lambda option: option[0])[1]
+
+    def evaluate(self, hand: Hand, upcard: int, comp: tuple[int, ...],
+                 can_double: bool, can_split: bool,
+                 can_surrender: bool) -> list[tuple[float, Action]]:
+        """EV of every legal action, in stand/hit/double/split/surrender order."""
         hard = sum(hand.cards)
         ace = 1 in hand.cards
 
@@ -127,8 +135,7 @@ class CompositionDependentStrategy(PlayStrategy):
                 (self._ev_split(hand.cards[0], upcard, comp, 1), Action.SPLIT))
         if can_surrender:
             options.append((-0.5, Action.SURRENDER))
-
-        return max(options, key=lambda option: option[0])[1]
+        return options
 
     def _ev_stand(self, hard: int, ace: bool, upcard: int,
                   comp: tuple[int, ...]) -> float:
@@ -260,6 +267,10 @@ class NativeCompositionStrategy(PlayStrategy):
         library.cd_decide.restype = ctypes.c_int
         library.cd_decide.argtypes = (
             [ctypes.c_void_p, ctypes.POINTER(ctypes.c_int32)] + [ctypes.c_int] * 7)
+        library.cd_evaluate.restype = None
+        library.cd_evaluate.argtypes = (
+            [ctypes.c_void_p, ctypes.POINTER(ctypes.c_int32)] + [ctypes.c_int] * 7
+            + [ctypes.POINTER(ctypes.c_double)])
 
         self.rules = rules
         self._library = library
@@ -267,6 +278,7 @@ class NativeCompositionStrategy(PlayStrategy):
             int(rules.dealer_hits_soft_17), int(rules.double_after_split),
             max_split_depth))
         self._composition = (ctypes.c_int32 * 10)()
+        self._evs = (ctypes.c_double * 5)()
 
     def decide(self, hand: Hand, upcard: int, comp: tuple[int, ...], rules: RuleSet,
                can_double: bool, can_split: bool, can_surrender: bool) -> Action:
@@ -278,6 +290,20 @@ class NativeCompositionStrategy(PlayStrategy):
             int(can_double), int(can_split and hand.can_split),
             int(can_surrender))
         return _NATIVE_ACTIONS[code]
+
+    def evaluate(self, hand: Hand, upcard: int, comp: tuple[int, ...],
+                 can_double: bool, can_split: bool,
+                 can_surrender: bool) -> list[tuple[float, Action]]:
+        """Same contract as CompositionDependentStrategy.evaluate."""
+        self._composition[:] = comp
+        cards = hand.cards
+        self._library.cd_evaluate(
+            self._engine, self._composition,
+            sum(cards), 1 if 1 in cards else 0, upcard, cards[0],
+            int(can_double), int(can_split and hand.can_split),
+            int(can_surrender), self._evs)
+        return [(ev, action) for ev, action in zip(self._evs, _NATIVE_ACTIONS)
+                if ev == ev]  # NaN marks an action that was not legal
 
     def __del__(self) -> None:
         engine = getattr(self, "_engine", None)
